@@ -1,0 +1,56 @@
+# Copyright (c) 2022-2026, The Isaac Lab Project Developers (https://github.com/isaac-sim/IsaacLab/blob/main/CONTRIBUTORS.md).
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rwm_lite"
+version = "0.1.0"
+description = "Offline learning with a robotic world model, without a simulator."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Chenhao Li" },
+]
+requires-python = ">=3.10"
+dependencies = [
+    "rsl-rl-lib-extras @ git+https://github.com/leggedrobotics/rsl_rl_rwm.git@rwm-v2.0",
+]
+
+[project.optional-dependencies]
+wandb = ["wandb"]
+dev = ["codespell>=2.4", "pre-commit>=4.2", "pytest>=8.3", "ruff>=0.11"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rwm_lite = ["assets/data/*/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["rwm_lite"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/__init__.py" = ["F401", "F403"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.codespell]
+skip = "*.json,*.pt,*.csv,logs"
+ignore-words-list = "haa"
