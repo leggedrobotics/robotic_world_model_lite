@@ -5,9 +5,10 @@ from setuptools import setup
 # Minimum dependencies required prior to installation
 INSTALL_REQUIRES = [
     "torch>=2.7",
-    "rsl-rl-lib @ git+https://github.com/leggedrobotics/rsl_rl_rwm.git@main",
+    "rsl-rl-lib @ git+https://github.com/leggedrobotics/rsl_rl_rwm.git@rwm-v1.0",
     "wandb",
     "pandas",
+    "matplotlib",
 ]
 
 PYTORCH_INDEX_URL = ["https://download.pytorch.org/whl/cu128"]
