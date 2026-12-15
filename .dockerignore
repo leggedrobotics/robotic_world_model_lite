@@ -1,0 +1,18 @@
+# ignore .git related folders
+.git/
+.gitignore
+# ignore logs
+**/logs/
+**/outputs/
+**/wandb/
+# ignore __pycache__
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/*.egg-info/
+# ignore the Python environment
+.venv/
+# ignore docker
+docker/.env.base
+docker/Dockerfile
+docker/docker-compose.yaml

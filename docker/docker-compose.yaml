@@ -1,0 +1,29 @@
+x-default-rwm-lite-deploy: &default-rwm-lite-deploy
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [ gpu ]
+
+services:
+  rwm-lite:
+    env_file: .env.base
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile
+      args:
+        - PYTORCH_BASE_IMAGE_ARG=${PYTORCH_BASE_IMAGE}
+        - DOCKER_PROJECT_PATH_ARG=${DOCKER_PROJECT_PATH}
+    image: rwm-lite
+    container_name: rwm-lite
+    volumes:
+      - type: bind
+        source: ../
+        target: ${DOCKER_PROJECT_PATH}
+    network_mode: host
+    deploy: *default-rwm-lite-deploy
+    # This is the entrypoint for the container
+    entrypoint: bash
+    stdin_open: true
+    tty: true

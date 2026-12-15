@@ -168,6 +168,36 @@ Every setting can be overridden on the command line as `agent.<key>=<value>`, e.
 `agent.algorithm.uncertainty_penalty_weight=-0.05` or
 `agent.algorithm.task_cfg.rewards.action_rate_l2.weight=-0.02`.
 
+## Docker
+
+`docker/` extends the [PyTorch image](https://hub.docker.com/r/pytorch/pytorch) with this project and RSL-RL. Build
+the project image:
+
+```bash
+docker compose --file docker/docker-compose.yaml --env-file docker/.env.base build
+```
+
+Start the container and open a shell in it. The project is mounted from the host, so the container runs the code of
+the checkout and writes its logs to `logs/` in the project directory:
+
+```bash
+docker compose --file docker/docker-compose.yaml --env-file docker/.env.base up --detach
+docker exec --interactive --tty rwm-lite bash
+```
+
+Inside the container, the commands of this document run unchanged:
+
+```bash
+python scripts/train.py --task anymal_d_flat
+```
+
+The container uses the GPUs of the host, which needs the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+and runs as the user with uid 1000. RSL-RL and the other dependencies are part of the image, so the image only has
+to be rebuilt when `pyproject.toml` changes.
+
+Stop the container with `docker compose --file docker/docker-compose.yaml --env-file docker/.env.base down`.
+
 ## Citation
 
 ```bibtex
