@@ -3,10 +3,12 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Offline learning configuration for ANYmal-D velocity tracking on flat terrain.
+"""Offline and online learning configurations for ANYmal-D velocity tracking on flat terrain.
 
 The task settings are those of Isaac Lab's ``Isaac-Velocity-Flat-AnymalD`` environment.
 """
+
+from dataclasses import replace
 
 from rwm_lite.assets import RWM_LITE_ASSETS_DIR
 from rwm_lite.rwm_cfg import (
@@ -14,6 +16,7 @@ from rwm_lite.rwm_cfg import (
     MbpoPpoAlgorithmCfg,
     MLPModelCfg,
     OfflineRunnerCfg,
+    OnlineRunnerCfg,
     RecurrentDynamicsCfg,
     RecurrentWorldModelCfg,
     VelocityTrackingTaskCfg,
@@ -129,4 +132,36 @@ OFFLINE_CFG = OfflineRunnerCfg(
 
 The policy is trained from scratch on imagined rollouts only. They start from the states of the dataset, and their
 rewards are penalized with the epistemic uncertainty of the ensemble.
+"""
+
+ONLINE_CFG = OnlineRunnerCfg(
+    # as many recorded steps per learner iteration as the 10 robots of phase 2 of Robotic World Model simulate
+    num_steps_per_env=240,
+    max_iterations=2000,
+    save_interval=50,
+    experiment_name="anymal_d_flat",
+    run_name="online",
+    actor=OFFLINE_CFG.actor,
+    critic=OFFLINE_CFG.critic,
+    algorithm=replace(
+        OFFLINE_CFG.algorithm,
+        world_model_cfg=RecurrentDynamicsCfg(
+            model=RecurrentWorldModelCfg(state_mean=STATE_MEAN, state_std=STATE_STD),
+            history_length=32,
+            window_length=8,
+            label_lookahead=64,
+            num_updates=20,
+            batch_size=5000,
+            load_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "world_model.pt"),
+        ),
+        max_imagined_episode_length=64,
+        uncertainty_penalty_weight=0.0,
+    ),
+    # the checkpoint of the world model also holds the policy of its run, which PPO trained in simulation
+    checkpoint=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "world_model.pt"),
+)
+"""Policy optimization on a dataset while it is recorded, with the settings of phase 2 of Robotic World Model.
+
+The provided world model is updated on the recorded steps. The provided policy is continued on imagined rollouts
+only, which start from the recorded states.
 """

@@ -11,4 +11,9 @@ TASKS = {
     "anymal_d_flat": anymal_d.OFFLINE_CFG,
     "g1_flat": g1.OFFLINE_CFG,
 }
-"""Runner configuration of each task."""
+"""Runner configuration of each task for offline learning."""
+
+ONLINE_TASKS = {
+    "anymal_d_flat": anymal_d.ONLINE_CFG,
+}
+"""Runner configuration of each task with online learning."""

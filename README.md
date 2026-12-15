@@ -5,12 +5,13 @@
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://pre-commit.com/)
 [![License](https://img.shields.io/badge/license-BSD--3-yellow.svg)](https://opensource.org/licenses/BSD-3-Clause)
 
-Offline model-based reinforcement learning for legged locomotion, without a simulator. A recurrent world model
-ensemble predicts the dynamics of the robot, and the policy is optimized with PPO on rollouts imagined by that model
-from a recorded dataset. The only dependencies are PyTorch and [RSL-RL](https://github.com/leggedrobotics/rsl_rl_rwm).
+Model-based reinforcement learning for legged locomotion, without a simulator. A recurrent world model predicts the
+dynamics of the robot, and the policy is optimized with PPO on rollouts imagined by that model from recorded steps.
+The steps come from a fixed dataset (offline) or from a dataset that is still being recorded, e.g. by the robot
+(online). The only dependencies are PyTorch and [RSL-RL](https://github.com/leggedrobotics/rsl_rl_rwm).
 
 This is the lightweight version of [Robotic World Model](https://github.com/leggedrobotics/robotic_world_model), which
-adds online learning, the simulated tasks, and the play and evaluation of a policy with
+adds the simulated tasks, the fitting of a world model in simulation, and the play and evaluation of a policy with
 [Isaac Lab](https://github.com/isaac-sim/IsaacLab).
 
 **Quick start:** [Google Colab notebook](https://colab.research.google.com/drive/1SRL0ss59RxMp-MwY38Pi6iRW-VTFeku6?usp=sharing).
@@ -56,6 +57,7 @@ adds online learning, the simulated tasks, and the play and evaluation of a poli
 
 ## News
 
+- **2026-12-15:** Added online learning for ANYmal D, which follows a dataset while it is recorded.
 - **2026-12-07:** Released v2.0, which follows v2.0 of Robotic World Model with RSL-RL 6 and adds Unitree G1. The
   previous version is tagged v1.0 and kept on the `legacy` branch.
 - **2026-01-09:** Initial release.
@@ -120,6 +122,7 @@ The task takes the rewards, commands and events of Isaac Lab's `Isaac-Velocity-F
 |---|---|
 | `state_action_data_0.csv` | 10000 steps of one robot under a policy trained in simulation, recorded with Isaac Lab. |
 | `world_model_ensemble.pt` | Ensemble of five members, fitted to simulated experience with Robotic World Model. |
+| `world_model.pt` | Single model fitted in the same way, with the policy of its run, for online learning. ANYmal D only. |
 
 Each row of a dataset holds one step at the control rate of 50 Hz:
 
@@ -153,15 +156,59 @@ uv run isaaclab play --rl_library rsl_rl --task RoboticWorldModel-Velocity-Flat-
 
 For Unitree G1, replace `AnymalD` with `G1`.
 
+## Online learning
+
+Online learning follows a dataset while it is recorded, e.g. by a robot that runs the latest policy. It is phase 2 of
+Robotic World Model with the recording in place of the simulator. In every learner iteration, the run takes the next
+recorded steps, updates the world model on all steps recorded so far, and trains the policy on imagined rollouts,
+which start from the recorded states. The world model is a single model, so there is no uncertainty penalty.
+
+```bash
+python scripts/train.py --task anymal_d_flat --online
+```
+
+The run follows the directory `logs/online/data/train` (`agent.dataset_path`). A recorder appends one row per control
+step to `state_action_data_<index>.csv` in that directory, in the format of the
+[dataset](#dataset-and-world-model), and continues with the next index when a file is full. The run starts with the
+oldest row in the directory and waits whenever it has caught up with the recorder. A row with the base contact label
+ends an episode, and the next episode starts at the first following row without the label. Velocity commands are not
+recorded, since imagined rollouts sample their own.
+
+The world model and the policy both start from the provided `world_model.pt`, a phase 1 checkpoint of Robotic World
+Model. It also holds the policy of that run, which PPO trained in simulation. `--checkpoint <checkpoint>` continues
+the policy of another checkpoint, and `agent.checkpoint=null` trains the policy from scratch. Start from another
+world model, e.g. that of an earlier online run, with `agent.algorithm.world_model_cfg.load_path=<checkpoint>`.
+
+To try online learning without a robot, replay the provided dataset as a recording from a second terminal. This
+shows the mechanics only, as the replayed steps do not come from the policy that is being trained:
+
+```bash
+python scripts/replay_dataset.py --task anymal_d_flat --repeat 3
+```
+
+### ANYmal D
+
+The settings that differ from offline learning are those of phase 2 of Robotic World Model:
+
+- **Recorded steps per iteration:** 240 (`num_steps_per_env = 240`), i.e. 4.8 s of recording. The 10 simulated
+  robots of phase 2 provide as many steps per iteration.
+- **Iterations:** 2000.
+- **World model:** the single model, updated with 20 optimizer steps per iteration (`num_updates = 20`) and without
+  uncertainty penalty (`uncertainty_penalty_weight = 0.0`).
+- **Limit on the imagined states:** they may leave the range of the recorded states by half that range
+  (`state_bound_margin = 0.5`, the default).
+- **Imagined episodes:** they last up to 64 steps (`max_imagined_episode_length = 64`).
+
 ## Configuration
 
 The paths are relative to `src/rwm_lite`:
 
 - `config/<robot>.py` holds the settings of a task: the imagined task (`TASK_CFG`) with its rewards, commands,
-  observation noise and pushes, and the runner (`OFFLINE_CFG`) with the policy, the world model and the imagination
-  settings, e.g. `num_imagined_envs` and `uncertainty_penalty_weight`.
+  observation noise and pushes, and the runners (`OFFLINE_CFG` and, for ANYmal D, `ONLINE_CFG`) with the policy, the
+  world model and the imagination settings, e.g. `num_imagined_envs` and `uncertainty_penalty_weight`.
 - `rwm.py` computes the observations, rewards and terminations of imagined states from the task configuration.
-- `dataset_env.py` replays the dataset, which provides the states that imagined rollouts start from.
+- `dataset_env.py` replays a dataset (`DatasetEnv`) or follows it while it is recorded (`StreamEnv`). The recorded
+  states are those that imagined rollouts start from.
 - `rwm_cfg.py` documents every setting.
 
 Every setting can be overridden on the command line as `agent.<key>=<value>`, e.g.

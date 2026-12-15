@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Typed configuration for offline learning with a robotic world model.
+"""Typed configuration for learning with a robotic world model, without a simulator.
 
 The classes hold the settings that RSL-RL reads from the runner configuration. :func:`dataclasses.asdict` turns a
 runner configuration into the dictionary that RSL-RL expects.
@@ -276,14 +276,14 @@ class MbpoPpoAlgorithmCfg:
 
 
 @dataclass
-class OfflineRunnerCfg:
-    """Policy optimization on a recorded dataset with a learned world model, without a simulator."""
+class RunnerCfg:
+    """Policy optimization on recorded steps with a learned world model, without a simulator."""
 
     seed: int = 42
     """Seed of the run."""
 
     num_steps_per_env: int = 24
-    """Number of dataset steps replayed per segment and learner iteration."""
+    """Number of recorded steps that a learner iteration takes from each environment."""
 
     max_iterations: int = 5000
     """Number of learner iterations."""
@@ -291,10 +291,10 @@ class OfflineRunnerCfg:
     save_interval: int = 50
     """Learner iterations between checkpoints."""
 
-    experiment_name: str = "offline"
+    experiment_name: str = "rwm_lite"
     """Name of the directory under ``logs/rsl_rl`` that holds the runs."""
 
-    run_name: str = "offline"
+    run_name: str = ""
     """Suffix of the run directory."""
 
     logger: str = "tensorboard"
@@ -327,5 +327,27 @@ class OfflineRunnerCfg:
     dataset_path: str = ""
     """CSV file or directory of CSV files with one recorded step per row."""
 
+
+@dataclass
+class OfflineRunnerCfg(RunnerCfg):
+    """Policy optimization on a recorded dataset, which is replayed in segments."""
+
+    run_name: str = "offline"
+    """Suffix of the run directory."""
+
     num_dataset_envs: int = 100
     """Number of dataset segments replayed in parallel."""
+
+
+@dataclass
+class OnlineRunnerCfg(RunnerCfg):
+    """Policy optimization on a dataset while it is recorded, with the world model updated on its steps."""
+
+    run_name: str = "online"
+    """Suffix of the run directory."""
+
+    dataset_path: str = "logs/online/data/train"
+    """Directory to which a recorder appends one row per control step, in ``state_action_data_<index>.csv``."""
+
+    checkpoint: str | None = None
+    """Checkpoint whose policy the run continues. None trains the policy from scratch."""

@@ -3,4 +3,4 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Offline learning with a robotic world model, without a simulator."""
+"""Offline and online learning with a robotic world model, without a simulator."""
