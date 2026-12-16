@@ -19,6 +19,7 @@ from rsl_rl.runners import OnPolicyRunner
 
 from rwm_lite.config import ONLINE_TASKS, TASKS
 from rwm_lite.dataset_env import DatasetEnv, StreamEnv
+from rwm_lite.online_runner import OnlineRunner
 
 
 def apply_overrides(cfg: dict, overrides: list[str]) -> None:
@@ -85,9 +86,10 @@ def main():
     task_cfg, dataset_path = agent_cfg["algorithm"]["task_cfg"], agent_cfg["dataset_path"]
     if args_cli.online:
         env = StreamEnv(task_cfg, dataset_path, args_cli.device)
+        runner = OnlineRunner(env, agent_cfg, log_dir=log_dir, device=args_cli.device)
     else:
         env = DatasetEnv(task_cfg, dataset_path, agent_cfg["num_dataset_envs"], args_cli.device)
-    runner = OnPolicyRunner(env, agent_cfg, log_dir=log_dir, device=args_cli.device)
+        runner = OnPolicyRunner(env, agent_cfg, log_dir=log_dir, device=args_cli.device)
     runner.add_git_repo_to_log(__file__)
     if checkpoint is not None:
         # An online run counts its own iterations

@@ -29,7 +29,8 @@ class DatasetEnv(VecEnv):
     that led to it, and the contact and termination events observed with it. The sequence is split into one
     equally long segment per environment. Stepping ignores its actions and advances every environment along its
     segment, so the observations reproduce the physical state, the labels and the applied action of the recorded
-    transitions. Velocity commands are sampled uniformly for each step, as they are not recorded.
+    transitions. A row may end with the velocity command of its step. Without it, the commands are sampled uniformly
+    for each step.
     """
 
     def __init__(self, task_cfg: dict, dataset_path: str, num_envs: int, device: str = "cpu"):
@@ -70,20 +71,29 @@ class DatasetEnv(VecEnv):
         return self.get_observations(), torch.zeros(self.num_envs, device=self.device), dones, extras
 
     def _init_task(self, task_cfg: dict, num_columns: int) -> None:
-        """Build the imagined task and derive the widths of the state, the action and the labels of a row."""
+        """Build the imagined task and derive the widths of the state, action, labels and command of a row."""
         task_class, task_cfg = resolve_class(task_cfg)
         num_labels = task_cfg["num_undesired_contacts"] + task_cfg["num_feet"] + 1
         num_feet_speeds = task_cfg["num_feet"] * task_cfg["feet_speed"]
-        self.num_actions = (num_columns - 9 - num_feet_speeds - num_labels) // 4
+        # The state holds three values per joint, next to the action, so the remainder is the optional command
+        self.num_actions, num_commands = divmod(num_columns - 9 - num_feet_speeds - num_labels, 4)
+        if num_commands not in (0, 3):
+            raise ValueError(f"The rows have {num_columns} columns, which fits no number of joints.")
         self._task = task_class(env=self, device=self.device, **task_cfg)
-        self._widths = (self._task.representation.increment_dim, self.num_actions, self._task.num_labels)
+        self._widths = (
+            self._task.representation.increment_dim,
+            self.num_actions,
+            self._task.num_labels,
+            num_commands,
+        )
 
     def _get_observations(self, rows: torch.Tensor) -> TensorDict:
         """Return the observation groups of one recorded row per environment."""
-        state, prev_action, labels = rows.split(self._widths, dim=-1)
-        goal = self._task.command_low + (self._task.command_high - self._task.command_low) * torch.rand(
-            self.num_envs, 3, device=self.device
-        )
+        state, prev_action, labels, goal = rows.split(self._widths, dim=-1)
+        if not goal.shape[-1]:
+            goal = self._task.command_low + (self._task.command_high - self._task.command_low) * torch.rand(
+                self.num_envs, 3, device=self.device
+            )
         policy = self._task.actor_obs(
             self._task.representation.unflatten(state), goal, state.new_empty(self.num_envs, 0), prev_action[:, None]
         )["policy"]
@@ -100,7 +110,11 @@ class StreamEnv(DatasetEnv):
     A recorder appends one row per control step to ``state_action_data_<index>.csv`` in the dataset directory and
     continues with the next index when a file is full. Stepping waits for the next row, so a learner that has caught
     up with the rows already written advances at the rate of the recording. An episode ends at a row with the
-    termination label, and the next episode starts at the first following row without it.
+    termination label, and the next episode starts at the first following row without it. An episode also ends
+    with the last row of a file, as a recorder starts a new file when the recording was interrupted.
+
+    If the rows hold the velocity command, the environment returns the reward of every recorded step, computed by
+    the imagined task, and logs it with the tracking errors and the terminations of the robot.
     """
 
     def __init__(self, task_cfg: dict, dataset_path: str, device: str = "cpu", poll_interval: float = 0.1):
@@ -121,9 +135,11 @@ class StreamEnv(DatasetEnv):
         self._poll_interval = poll_interval
         self._file_index: int | None = None
         self._file_offset = 0
-        self._rows: deque[torch.Tensor] = deque()
-        self._row = self._next_episode_start(self._next_row())
-        self._init_task(task_cfg, self._row.shape[-1])
+        self._starts_file = True
+        self._rows: deque[tuple[torch.Tensor, bool]] = deque()
+        row = self._next_row()[0]
+        self._init_task(task_cfg, row.shape[-1])
+        self._start_episode(row)
 
     def get_observations(self) -> TensorDict:
         """Return the observations of the current recorded row."""
@@ -131,22 +147,55 @@ class StreamEnv(DatasetEnv):
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
         """Advance to the next recorded row, waiting until the recorder has written it."""
-        successor = self._next_row()
+        successor, starts_file = self._next_row()
         final_obs = self._get_observations(successor)
-        dones = successor[:, -1] > 0.5
-        self._row = self._next_episode_start(successor)
+        terminated = final_obs["labels"][:, -1] > 0.5
+        time_outs = ~terminated & starts_file
+        dones = terminated | time_outs
+        extras = {"final_obs": final_obs, "final_obs_every_step": True, "time_outs": time_outs}
+        rewards = torch.zeros(1, device=self.device)
+        if self._widths[3]:
+            rewards, extras["log"] = self._robot_statistics(successor)
+        if dones.any():
+            self._start_episode(successor)
+        else:
+            self._row = successor
         self.episode_length_buf = torch.where(dones, 0, self.episode_length_buf + 1)
-        extras = {"final_obs": final_obs, "final_obs_every_step": True, "time_outs": torch.zeros_like(dones)}
-        return self.get_observations(), torch.zeros(1, device=self.device), dones, extras
+        return self.get_observations(), rewards, dones, extras
 
-    def _next_episode_start(self, row: torch.Tensor) -> torch.Tensor:
-        """Return the given row or, while it holds the termination label, the first following row without it."""
-        while row[0, -1] > 0.5:
-            row = self._next_row()
-        return row
+    def _start_episode(self, row: torch.Tensor) -> None:
+        """Start an episode at the given row or, while it holds the termination label, at the first row without it."""
+        termination_column = sum(self._widths[:3]) - 1
+        while row[0, termination_column] > 0.5:
+            row = self._next_row()[0]
+        self._row = row
+        self._task_state = self._task.representation.unflatten(row[:, : self._widths[0]])
 
-    def _next_row(self) -> torch.Tensor:
-        """Return the next recorded row. Shape: (1, num_columns)."""
+    def _robot_statistics(self, successor: torch.Tensor) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        """Return the reward of the recorded step into the given row and the statistics of the robot to log.
+
+        The reward is that of the imagined task for the recorded states, action, contacts and command.
+        """
+        task = self._task
+        _, prev_action, _, command = self._row.split(self._widths, dim=-1)
+        physical, action, labels, _ = successor.split(self._widths, dim=-1)
+        next_state = task.post_dynamics(
+            self._task_state, task.representation.unflatten(physical), labels, action, command.new_empty(1, 0)
+        )
+        terms = task.reward_terms(self._task_state, action, next_state, command, prev_action[:, None], labels)
+        self._task_state = next_state
+        reward = torch.stack(tuple(terms.values()), dim=-1).sum(dim=-1)
+        log = {
+            "Robot/reward": reward,
+            "Robot/lin_vel_error": torch.linalg.vector_norm(command[:, :2] - physical[:, :2], dim=-1),
+            "Robot/ang_vel_error": (command[:, 2] - physical[:, 5]).abs(),
+            "Robot/termination": labels[:, -1],
+            **{f"Robot/reward_{name}": term for name, term in terms.items()},
+        }
+        return reward, log
+
+    def _next_row(self) -> tuple[torch.Tensor, bool]:
+        """Return the next recorded row and whether it is the first one of a file. Shape: (1, num_columns)."""
         start = time.monotonic()
         notified = False
         while not self._rows:
@@ -178,10 +227,13 @@ class StreamEnv(DatasetEnv):
         self._file_offset += len(data)
         if data:
             rows = np.loadtxt(io.StringIO(data.decode()), delimiter=",", dtype=np.float32, ndmin=2)
-            self._rows.extend(torch.from_numpy(rows).to(self.device).unsqueeze(1))
+            starts_file = [self._starts_file] + [False] * (len(rows) - 1)
+            self._rows.extend(zip(torch.from_numpy(rows).to(self.device).unsqueeze(1), starts_file, strict=True))
+            self._starts_file = False
         elif next_file_exists:
             self._file_index += 1
             self._file_offset = 0
+            self._starts_file = True
 
     def _file_path(self, index: int) -> str:
         """Return the path of the recorded file with the given index."""

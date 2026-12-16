@@ -135,6 +135,7 @@ Each row of a dataset holds one step at the control rate of 50 Hz:
 | feet | Horizontal speed of each foot [m/s], Unitree G1 only |
 | joints | Policy action that led to the state |
 | labels | Contact of each undesired-contact body and of each foot, followed by the base contact that ends the episode |
+| 3 | Velocity command of the step: linear x and y [m/s] and yaw rate [rad/s]. Optional, not in the provided datasets |
 
 ANYmal D has 12 joints, four undesired-contact bodies (the thighs) and four feet. Unitree G1 has 37 joints, no
 undesired-contact body and two feet. `src/rwm_lite/config/<robot>.py` gives the order of the joints.
@@ -171,8 +172,20 @@ The run follows the directory `logs/online/data/train` (`agent.dataset_path`). A
 step to `state_action_data_<index>.csv` in that directory, in the format of the
 [dataset](#dataset-and-world-model), and continues with the next index when a file is full. The run starts with the
 oldest row in the directory and waits whenever it has caught up with the recorder. A row with the base contact label
-ends an episode, and the next episode starts at the first following row without the label. Velocity commands are not
-recorded, since imagined rollouts sample their own.
+ends an episode, and the next episode starts at the first following row without the label. The last row of a file
+also ends an episode, so a recorder that starts a new file after an interruption keeps the steps before and after
+it apart.
+
+If the rows hold the velocity command that the robot followed, the run logs how the robot does, per learner
+iteration: the reward of the recorded steps by the reward function of imagination (`Robot/reward`, with one entry
+per reward term), the velocity tracking errors (`Robot/lin_vel_error`, `Robot/ang_vel_error`) and the share of
+steps with a base contact (`Robot/termination`). Without the command, the run samples the commands and logs no
+reward.
+
+The run hands its policy back to the robot: it writes `policy_<index>.onnx` to `logs/online/policies`
+(`agent.policy_export_dir`) when it starts and after every learner iteration (`agent.policy_export_interval`). The
+index continues after the highest one in the directory, so a controller that loads the file with the highest index
+always runs the latest policy. `agent.policy_export_dir=null` exports no policy.
 
 The world model and the policy both start from the provided `world_model.pt`, a phase 1 checkpoint of Robotic World
 Model. It also holds the policy of that run, which PPO trained in simulation. `--checkpoint <checkpoint>` continues
@@ -209,6 +222,7 @@ The paths are relative to `src/rwm_lite`:
 - `rwm.py` computes the observations, rewards and terminations of imagined states from the task configuration.
 - `dataset_env.py` replays a dataset (`DatasetEnv`) or follows it while it is recorded (`StreamEnv`). The recorded
   states are those that imagined rollouts start from.
+- `online_runner.py` exports the policy during online learning.
 - `rwm_cfg.py` documents every setting.
 
 Every setting can be overridden on the command line as `agent.<key>=<value>`, e.g.

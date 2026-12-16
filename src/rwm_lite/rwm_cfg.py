@@ -351,3 +351,10 @@ class OnlineRunnerCfg(RunnerCfg):
 
     checkpoint: str | None = None
     """Checkpoint whose policy the run continues. None trains the policy from scratch."""
+
+    policy_export_dir: str | None = "logs/online/policies"
+    """Directory to which the policy is exported as ``policy_<index>.onnx`` during training, for a robot that runs
+    the latest policy. None exports no policy."""
+
+    policy_export_interval: int = 1
+    """Learner iterations between two exported policies."""
