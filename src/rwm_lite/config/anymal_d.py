@@ -135,8 +135,9 @@ rewards are penalized with the epistemic uncertainty of the ensemble.
 """
 
 ONLINE_CFG = OnlineRunnerCfg(
-    # as many recorded steps per learner iteration as the 10 robots of phase 2 of Robotic World Model simulate
-    num_steps_per_env=240,
+    # a single robot records slowly: fewer recorded steps per learner iteration than the 240 of the 10 robots of
+    # phase 2 of Robotic World Model, so that the policy is updated more often
+    num_steps_per_env=72,
     max_iterations=2000,
     save_interval=50,
     experiment_name="anymal_d_flat",
@@ -150,12 +151,19 @@ ONLINE_CFG = OnlineRunnerCfg(
             history_length=32,
             window_length=8,
             label_lookahead=64,
-            num_updates=20,
+            # as many updates per recorded step as in phase 2 (20 per 240 steps)
+            num_updates=6,
             batch_size=5000,
             load_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "world_model.pt"),
         ),
         max_imagined_episode_length=64,
         uncertainty_penalty_weight=0.0,
+        # the computer waits for the robot most of an iteration: twice the imagined steps and twice the policy
+        # updates of phase 2 per iteration raise the reward earlier and still fit into the recording time
+        horizon=48,
+        num_learning_epochs=10,
+        # larger steps on the few recorded steps of the first minutes degrade the provided world model
+        world_model_learning_rate=1.0e-4,
     ),
     # the checkpoint of the world model also holds the policy of its run, which PPO trained in simulation
     checkpoint=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "world_model.pt"),

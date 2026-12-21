@@ -201,16 +201,26 @@ python scripts/replay_dataset.py --task anymal_d_flat --repeat 3
 
 ### ANYmal D
 
-The settings that differ from offline learning are those of phase 2 of Robotic World Model:
+The settings that differ from offline learning are those of phase 2 of Robotic World Model, adapted to a single
+robot:
 
-- **Recorded steps per iteration:** 240 (`num_steps_per_env = 240`), i.e. 4.8 s of recording. The 10 simulated
-  robots of phase 2 provide as many steps per iteration.
-- **Iterations:** 2000.
-- **World model:** the single model, updated with 20 optimizer steps per iteration (`num_updates = 20`) and without
-  uncertainty penalty (`uncertainty_penalty_weight = 0.0`).
+- **Recorded steps per iteration:** 72 (`num_steps_per_env = 72`), i.e. 1.44 s of recording, instead of the 240 steps
+  that the 10 simulated robots of phase 2 provide per iteration. A single robot records slowly, and the policy
+  improves with the number of iterations, so shorter iterations raise the reward earlier. The computer must finish
+  an iteration within its recording time, otherwise the policy on the robot falls behind.
+- **Iterations:** 2000, i.e. 48 min of recording.
+- **World model:** the single model, updated with 6 optimizer steps per iteration (`num_updates = 6`), i.e. as often
+  per recorded step as in phase 2 (20 per 240 steps), and without uncertainty penalty
+  (`uncertainty_penalty_weight = 0.0`).
+- **Learning rate of the world model:** 1e-4 (`world_model_learning_rate = 1.0e-4`) instead of the 1e-3 of phase 2.
+  A single robot records few steps in the first minutes, and larger updates on them degrade the provided world model
+  before it has adapted to the robot.
 - **Limit on the imagined states:** they may leave the range of the recorded states by half that range
   (`state_bound_margin = 0.5`, the default).
 - **Imagined episodes:** they last up to 64 steps (`max_imagined_episode_length = 64`).
+- **Policy updates:** 48 imagined steps per environment (`horizon = 48`) and 10 learning epochs
+  (`num_learning_epochs = 10`) per iteration, twice the values of phase 2. The computer waits for the robot most of an
+  iteration, and using this time for policy optimization raises the reward earlier.
 
 ## Configuration
 
