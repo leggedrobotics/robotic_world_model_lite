@@ -84,6 +84,35 @@ def test_stream_env_follows_the_recording(tmp_path, with_command):
         assert not any(rewards)
 
 
+def test_dataset_is_combined_with_the_recording(tmp_path):
+    """A dataset must be in the replay buffer before the first recorded step, split into its episodes."""
+    (tmp_path / "data").mkdir()
+    thread = record(tmp_path / "data", provided_rows(2), rows_per_file=100)
+    rows = provided_rows(20, with_command=True)
+    # the base is in contact for two steps
+    rows[10:12, 65] = 1.0
+    np.savetxt(tmp_path / "dataset.csv", rows, delimiter=",")
+    agent_cfg = asdict(ONLINE_TASKS["anymal_d_flat"])
+    agent_cfg["policy_export_dir"] = None
+    agent_cfg["algorithm"]["num_imagined_envs"] = 64
+    agent_cfg["algorithm"]["world_model_cfg"]["dataset_path"] = str(tmp_path / "dataset.csv")
+    env = StreamEnv(agent_cfg["algorithm"]["task_cfg"], str(tmp_path / "data"), poll_interval=0.01)
+    runner = OnlineRunner(env, agent_cfg, log_dir=None, device="cpu")
+    thread.join()
+
+    # transitions lead from every row to the next one, except from the rows in contact
+    start_ids = [index for index in range(19) if not 10 <= index < 12]
+    storage = runner.alg.dynamics.storage
+    assert storage.num_steps == len(start_ids)
+    stored = storage.transitions[: storage.num_steps, 0]
+    assert torch.equal(stored["state"], torch.from_numpy(rows[start_ids, :45]))
+    assert torch.equal(stored["next_state"], torch.from_numpy(rows[[index + 1 for index in start_ids], :45]))
+    assert torch.equal(stored["actions"], torch.from_numpy(rows[[index + 1 for index in start_ids], 45:57]))
+    assert torch.equal(stored["goal"], torch.from_numpy(rows[start_ids, 66:]))
+    # an episode ends with the first row in contact and with the last row of the dataset
+    assert stored["dones"].tolist() == [index in (9, 18) for index in start_ids]
+
+
 def test_online_learning(tmp_path):
     """Learner iterations on a recording must update the world model and the policy, save and export them."""
     (tmp_path / "data").mkdir()

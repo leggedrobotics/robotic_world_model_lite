@@ -16,8 +16,11 @@ configuration.
 
 from __future__ import annotations
 
+import glob
+import os
 import re
 
+import numpy as np
 import torch
 from rsl_rl.env import VecEnv
 from rsl_rl.env.differentiable_task import DifferentiableTask, EuclideanStateRepresentation, State
@@ -219,6 +222,49 @@ class VelocityTrackingTask(DifferentiableTask):
         unknown = set(observation_noise or {}) - set(POLICY_TERMS)
         if unknown:
             raise ValueError(f"Observation noise for unknown policy terms: {sorted(unknown)}.")
+
+    def load_dataset(self, path: str) -> TensorDict:
+        """Return the transitions of a recorded dataset in recorded order.
+
+        Each row holds the physical state, the action that led to it, and the contact and termination labels observed
+        with it. Consecutive rows of a file form a transition. An episode ends at a termination and at the end of a
+        file, and the next episode starts at the first following row without the termination label. A row may end
+        with the velocity command of its step. Without it, the commands are sampled uniformly for each transition.
+
+        Args:
+            path: A CSV file or a directory of CSV files with one recorded step per row.
+        """
+        files = sorted(glob.glob(os.path.join(path, "*.csv"))) if os.path.isdir(path) else [path]
+        widths = (self.representation.increment_dim, self.num_joints, self.num_labels)
+        transitions = []
+        for file in files:
+            rows = torch.from_numpy(np.loadtxt(file, delimiter=",", dtype=np.float32, ndmin=2)).to(self.device)
+            if len(rows) < 2:
+                continue
+            num_commands = rows.shape[-1] - sum(widths)
+            if num_commands not in (0, 3):
+                raise ValueError(f"The rows of {file} have {rows.shape[-1]} columns, which does not fit the task.")
+            state, actions, labels, goal = rows.split((*widths, num_commands), dim=-1)
+            if not num_commands:
+                goal = self.command_low + (self.command_high - self.command_low) * torch.rand(len(rows), 3).to(rows)
+            terminated = labels[:, -1] > 0.5
+            dones = terminated[1:].clone()
+            dones[-1] = True
+            transition = TensorDict(
+                {
+                    "state": state[:-1],
+                    "goal": goal[:-1],
+                    "context": state.new_empty(len(rows) - 1, 0),
+                    "actions": actions[1:],
+                    "next_state": state[1:],
+                    "labels": labels[1:],
+                    "dones": dones,
+                },
+                batch_size=[len(rows) - 1],
+            )
+            # No transition starts at a row with the termination label
+            transitions.append(transition[~terminated[:-1]])
+        return torch.cat(transitions)
 
     def _physical(self, state: State) -> tuple[torch.Tensor, ...]:
         """Split the physical state into base velocities, projected gravity, joint state, efforts and feet speed."""

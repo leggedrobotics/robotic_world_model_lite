@@ -194,6 +194,10 @@ class RecurrentDynamicsCfg:
     """Checkpoint from which the world model is initialized. A checkpoint given to the run then does not provide the
     world model."""
 
+    dataset_path: str | None = None
+    """CSV file or directory of CSV files with recorded steps that are combined with the steps of the run in the
+    replay buffer, e.g. falls that the run itself rarely shows. The task reads them with ``load_dataset``."""
+
 
 @dataclass
 class MbpoPpoAlgorithmCfg:

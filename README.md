@@ -192,6 +192,14 @@ Model. It also holds the policy of that run, which PPO trained in simulation. `-
 the policy of another checkpoint, and `agent.checkpoint=null` trains the policy from scratch. Start from another
 world model, e.g. that of an earlier online run, with `agent.algorithm.world_model_cfg.load_path=<checkpoint>`.
 
+The run can combine a recorded dataset with the steps of the robot:
+`agent.algorithm.world_model_cfg.dataset_path=<csv or directory>` places the dataset, in the format above, in the
+replay buffer before the first step. The world model is then fitted to both, and the imagined rollouts start from
+both. This keeps events in the replay buffer that the robot rarely shows, e.g. falls recorded in simulation with an
+early policy, which the world model otherwise only sees when the robot falls. The share of the dataset shrinks as
+the robot records steps, so keep the dataset small against the recording of a run: a large one slows the policy
+down.
+
 To try online learning without a robot, replay the provided dataset as a recording from a second terminal. This
 shows the mechanics only, as the replayed steps do not come from the policy that is being trained:
 
