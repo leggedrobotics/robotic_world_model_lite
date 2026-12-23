@@ -123,6 +123,7 @@ The task takes the rewards, commands and events of Isaac Lab's `Isaac-Velocity-F
 | `state_action_data_0.csv` | 10000 steps of one robot under a policy trained in simulation, recorded with Isaac Lab. |
 | `world_model_ensemble.pt` | Ensemble of five members, fitted to simulated experience with Robotic World Model. |
 | `world_model.pt` | Single model fitted in the same way, with the policy of its run, for online learning. ANYmal D only. |
+| `fall_data.csv` | 30 falls of one robot under an early policy of a training in simulation, each with up to 160 steps before the fall, recorded with Isaac Lab, for online learning. ANYmal D only. |
 
 Each row of a dataset holds one step at the control rate of 50 Hz:
 
@@ -192,13 +193,13 @@ Model. It also holds the policy of that run, which PPO trained in simulation. `-
 the policy of another checkpoint, and `agent.checkpoint=null` trains the policy from scratch. Start from another
 world model, e.g. that of an earlier online run, with `agent.algorithm.world_model_cfg.load_path=<checkpoint>`.
 
-The run can combine a recorded dataset with the steps of the robot:
-`agent.algorithm.world_model_cfg.dataset_path=<csv or directory>` places the dataset, in the format above, in the
-replay buffer before the first step. The world model is then fitted to both, and the imagined rollouts start from
-both. This keeps events in the replay buffer that the robot rarely shows, e.g. falls recorded in simulation with an
-early policy, which the world model otherwise only sees when the robot falls. The share of the dataset shrinks as
-the robot records steps, so keep the dataset small against the recording of a run: a large one slows the policy
-down.
+The run combines a recorded dataset with the steps of the robot: it places the provided `fall_data.csv`
+(`agent.algorithm.world_model_cfg.dataset_path`) in the replay buffer before the first step. The world model is then
+fitted to both, and the imagined rollouts start from both. This keeps falls in the replay buffer, which the world
+model otherwise only sees when the robot falls, so that the robot falls less often during the run. Use another
+dataset in the format above with `agent.algorithm.world_model_cfg.dataset_path=<csv or directory>`, or none with
+`agent.algorithm.world_model_cfg.dataset_path=null`. The share of the dataset shrinks as the robot records steps, so
+keep the dataset small against the recording of a run: a large one slows the policy down.
 
 To try online learning without a robot, replay the provided dataset as a recording from a second terminal. This
 shows the mechanics only, as the replayed steps do not come from the policy that is being trained:
@@ -223,6 +224,9 @@ robot:
 - **Learning rate of the world model:** 1e-4 (`world_model_learning_rate = 1.0e-4`) instead of the 1e-3 of phase 2.
   A single robot records few steps in the first minutes, and larger updates on them degrade the provided world model
   before it has adapted to the robot.
+- **Falls:** the 30 falls of `fall_data.csv` are in the replay buffer from the start (`dataset_path`). A robot that
+  starts from a trained policy rarely falls, and a world model that is updated on its steps alone forgets falls, so
+  that the policy falls more often. More falls slow the policy down.
 - **Limit on the imagined states:** they may leave the range of the recorded states by half that range
   (`state_bound_margin = 0.5`, the default).
 - **Imagined episodes:** they last up to 64 steps (`max_imagined_episode_length = 64`).

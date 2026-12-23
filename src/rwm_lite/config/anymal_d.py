@@ -155,6 +155,9 @@ ONLINE_CFG = OnlineRunnerCfg(
             num_updates=6,
             batch_size=5000,
             load_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "world_model.pt"),
+            # the robot rarely falls, so that the world model forgets falls: falls recorded in simulation stay in
+            # the replay buffer with the recorded steps and the robot falls less often
+            dataset_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "fall_data.csv"),
         ),
         max_imagined_episode_length=64,
         uncertainty_penalty_weight=0.0,
@@ -170,6 +173,6 @@ ONLINE_CFG = OnlineRunnerCfg(
 )
 """Policy optimization on a dataset while it is recorded, with the settings of phase 2 of Robotic World Model.
 
-The provided world model is updated on the recorded steps. The provided policy is continued on imagined rollouts
-only, which start from the recorded states.
+The provided world model is updated on the recorded steps and on the provided falls. The provided policy is
+continued on imagined rollouts only, which start from the recorded states and from those of the falls.
 """
