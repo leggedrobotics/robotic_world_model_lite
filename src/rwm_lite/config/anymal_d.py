@@ -157,7 +157,7 @@ ONLINE_CFG = OnlineRunnerCfg(
             load_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "world_model.pt"),
             # the robot rarely falls, so that the world model forgets falls: falls recorded in simulation stay in
             # the replay buffer with the recorded steps and the robot falls less often
-            dataset_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "fall_data.csv"),
+            dataset_path=str(RWM_LITE_ASSETS_DIR / "anymal_d" / "fall_data"),
         ),
         max_imagined_episode_length=64,
         uncertainty_penalty_weight=0.0,

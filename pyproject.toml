@@ -29,7 +29,7 @@ dev = ["codespell>=2.4", "pre-commit>=4.2", "pytest>=8.3", "ruff>=0.11"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-rwm_lite = ["assets/data/*/*"]
+rwm_lite = ["assets/data/*/*", "assets/data/*/*/*"]
 
 [tool.ruff]
 line-length = 120
